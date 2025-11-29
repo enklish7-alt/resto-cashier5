@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<title>نظام كاشير مطعم</title>
+<style>
+body { font-family:sans-serif; text-align:center; background:#f2f2f2; padding:20px;}
+h1,h2{margin-bottom:20px;}
+input,select,textarea,button{padding:8px; margin:5px; border-radius:6px; border:1px solid #ccc;}
+button{cursor:pointer;}
+#loginSection,#tablesSection,#invoiceSection{display:none;}
+#tablesContainer{display:grid; grid-template-columns: repeat(5, 1fr); gap:10px; max-width:900px; margin:auto;}
+.table{background:#ff6b6b; padding:25px; font-size:18px; font-weight:bold; color:white; border-radius:12px; cursor:pointer; transition:0.25s;}
+.table.busy{background:#28a745;}
+.table:hover{transform:scale(1.05);}
+table{width:100%;border-collapse:collapse; margin-top:15px; background:#fff;}
+th,td{padding:10px; border-bottom:1px solid #ddd;}
+th{background:#333;color:white;}
+</style>
+</head>
+<body>
+
+<!-- تسجيل الدخول -->
+<div id="loginSection">
+<h1>تسجيل الدخول</h1>
+<input type="text" id="username" placeholder="اسم المستخدم">
+<input type="password" id="password" placeholder="كلمة المرور">
+<button onclick="login()">دخول</button>
+</div>
+
+<!-- الصفحة الرئيسية: الطاولات -->
+<div id="tablesSection">
+<h1>اختر الطاولة</h1>
+<div id="tablesContainer"></div>
+<button onclick="logout()">تسجيل خروج</button>
+</div>
+
+<!-- صفحة الفاتورة -->
+<div id="invoiceSection">
+<h2 id="invoiceTitle"></h2>
+
+<select id="itemSelect"></select>
+<input type="number" id="price" readonly placeholder="السعر">
+<input type="number" id="qty" value="1" min="1">
+<button onclick="addItem()">إضافة الصنف للفاتورة</button>
+<button onclick="addCustomItem()">➕ إضافة صنف جديد</button>
+
+<table id="invoiceTable">
+<thead><tr><th>الصنف</th><th>السعر</th><th>الكمية</th><th>الإجمالي</th><th>حذف</th></tr></thead>
+<tbody></tbody>
+</table>
+
+<textarea id="notes" rows="3" placeholder="ملاحظات"></textarea>
+<div>المجموع: <span id="total">0</span></div>
+<button onclick="saveInvoice()">💾 حفظ الفاتورة</button>
+<button onclick="deleteInvoice()">🗑 حذف الفاتورة</button>
+<button onclick="backToTables()">التالي</button>
+
+<script>
+// --- تسجيل دخول ---
+if(localStorage.getItem("loggedIn")) showTables();
+else document.getElementById("loginSection").style.display="block";
+
+function login(){
+  const user=document.getElementById("username").value.trim();
+  const pass=document.getElementById("password").value;
+  if(user && pass){ localStorage.setItem("loggedIn",user); showTables(); }
+  else alert("ادخل اسم المستخدم وكلمة المرور");
+}
+
+function logout(){ localStorage.removeItem("loggedIn"); location.reload(); }
+
+// --- الطاولات ---
+const tablesContainer=document.getElementById("tablesContainer");
+let selectedTable=null;
+function showTables(){
+  document.getElementById("loginSection").style.display="none";
+  document.getElementById("tablesSection").style.display="block";
+  tablesContainer.innerHTML="";
+  for(let i=1;i<=20;i++){
+    const div=document.createElement("div");
+    div.className="table";
+    div.innerText="طاولة "+i;
+    if(localStorage.getItem("invoice_table_"+i)) div.classList.add("busy");
+    div.onclick=()=>openInvoice(i);
+    tablesContainer.appendChild(div);
+  }
+}
+
+// --- الفاتورة ---
+let items = JSON.parse(localStorage.getItem("items_list")) || [
+  {name:"شاي",price:10},{name:"قهوة",price:15},{name:"بيبسي",price:20}
+];
+let invoice={number:1,items:[],notes:""};
+
+function openInvoice(table){
+  selectedTable=table;
+  document.getElementById("tablesSection").style.display="none";
+  document.getElementById("invoiceSection").style.display="block";
+  document.getElementById("invoiceTitle").innerText="فاتورة طاولة "+table;
+  invoice = JSON.parse(localStorage.getItem("invoice_table_"+table)) || {number:Number(localStorage.getItem("last_invoice_number")||1),items:[],notes:""};
+  loadItems();
+  renderTable();
+  document.getElementById("notes").value = invoice.notes;
+}
+
+function loadItems(){
+  const sel=document.getElementById("itemSelect");
+  sel.innerHTML="";
+  items.forEach((it,idx)=>{
+    const opt=document.createElement("option");
+    opt.value=idx; opt.text=it.name; sel.appendChild(opt);
+  });
+  updatePrice();
+}
+
+function updatePrice(){ document.getElementById("price").value = items[document.getElementById("itemSelect").value].price; }
+document.getElementById("itemSelect").onchange=updatePrice;
+
+function addItem(){
+  const idx=document.getElementById("itemSelect").value;
+  const it=items[idx]; const q=Number(document.getElementById("qty").value);
+  invoice.items.push({name:it.name,price:it.price,qty:q,total:q*it.price});
+  renderTable();
+}
+
+// --- إضافة صنف خاص ---
+function addCustomItem(){
+  const name = prompt("ادخل اسم الصنف الجديد:");
+  if(!name) return;
+  const price = prompt("ادخل سعر الصنف:");
+  if(!price || isNaN(price)) { alert("السعر غير صالح"); return; }
+  const newItem = {name: name, price: Number(price)};
+  items.push(newItem);
+  localStorage.setItem("items_list", JSON.stringify(items));
+  loadItems();
+  alert("تم إضافة الصنف الجديد!");
+}
+
+function renderTable(){
+  const tbody=document.querySelector("#invoiceTable tbody");
+  tbody.innerHTML="";
+  invoice.items.forEach((row,i)=>{
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${row.name}</td><td>${row.price}</td><td>${row.qty}</td><td>${row.total}</td><td><button onclick="deleteItem(${i})">حذف</button></td>`;
+    tbody.appendChild(tr);
+  });
+  calculateTotal();
+}
+
+function deleteItem(i){ invoice.items.splice(i,1); renderTable(); }
+
+function calculateTotal(){ document.getElementById("total").innerText = invoice.items.reduce((sum,x)=>sum+x.total,0); }
+
+function saveInvoice(){
+  invoice.notes=document.getElementById("notes").value;
+  localStorage.setItem("last_invoice_number",invoice.number+1);
+  localStorage.setItem("invoice_table_"+selectedTable,JSON.stringify(invoice));
+  alert("تم حفظ الفاتورة");
+  showTables();
+}
+
+function deleteInvoice(){
+  if(confirm("هل تريد حذف الفاتورة؟")){
+    localStorage.removeItem("invoice_table_"+selectedTable);
+    showTables();
+  }
+}
+
+function backToTables(){
+  saveInvoice();
+  document.getElementById("invoiceSection").style.display="none";
+  showTables();
+}
+</script>
+
+</body>
+</html>
